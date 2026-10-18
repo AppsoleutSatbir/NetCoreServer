@@ -300,26 +300,47 @@ namespace NetCoreServer
 
 		private int m_currCount;
 		private long m_windowTicks = DateTime.UtcNow.Ticks;
-		private readonly object m_rateLock = new();
+		//private readonly object m_rateLock = new();
 		private const int MaxPerWindow = 300;
 		private static readonly TimeSpan Window = TimeSpan.FromSeconds(5);
-		private Task<bool> TryEnterRateLimitAsync()
+		readonly SemaphoreSlim m_semaphoreRateLock = new SemaphoreSlim(1, 1);
+		private async Task<bool> TryEnterRateLimitAsync()
 		{
-			lock (m_rateLock)
+			bool l_isLocked = false;
+			try
 			{
-				long now = DateTime.UtcNow.Ticks;
-				if (now - m_windowTicks > Window.Ticks)
+				l_isLocked = await m_semaphoreRateLock.WaitAsync(5000);
+				if (l_isLocked)
 				{
-					m_windowTicks = now;
-					m_currCount = 0;
+					long now = DateTime.UtcNow.Ticks;
+					if (now - m_windowTicks > Window.Ticks)
+					{
+						m_windowTicks = now;
+						m_currCount = 0;
+					}
+
+					if (m_currCount >= MaxPerWindow)
+					{
+						Console.WriteLine($"BaseServer::TryEnterRateLimitAsync: Rate limit exceeded. Now:{now}, windowTicks:{m_windowTicks}");
+						return false;
+					}
+
+					m_currCount++;
+					return true;
 				}
-
-				if (m_currCount >= MaxPerWindow)
-					return Task.FromResult(false);
-
-				m_currCount++;
-				return Task.FromResult(true);
 			}
+			catch (Exception ex)
+			{
+				Console.WriteLine("BaseServer::TryEnterRateLimitAsync:");
+				Console.WriteLine(ex);
+				Logger?.Error(ex);
+			}
+			finally
+			{
+				if (l_isLocked)
+					m_semaphoreRateLock.Release();
+			}
+			return false;
 		}
 
 		/// <summary>
