@@ -135,6 +135,9 @@ namespace NetCoreServer
 		//public event Action<byte[], long, long> Event_OnReceivedData;
 		//public event Action<long, long> Event_OnSentData;
 		//bool IsLogging();
+		int MaxConnectionsPerWindowTime { get; set; }
+		int ConnectionWindowTimeInSecs { get; set; }
+		int MaxConnectionCountAllowed { get; set; }
 		bool IsLogging { get; set; }
 		bool Start();
 		bool Stop();
