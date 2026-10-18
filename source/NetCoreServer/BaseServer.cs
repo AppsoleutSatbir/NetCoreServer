@@ -218,6 +218,8 @@ namespace NetCoreServer
 			// Call the server started handler
 			OnStarted();
 
+			Window = TimeSpan.FromSeconds(ConnectionWindowTimeInSecs);
+
 			// Perform the first server accept
 			IsAccepting = true;
 			StartAccept(_acceptorEventArg);
@@ -298,11 +300,14 @@ namespace NetCoreServer
 				ProcessAccept(e);
 		}
 
+		private int m_currCountTotal;
 		private int m_currCount;
 		private long m_windowTicks = DateTime.UtcNow.Ticks;
 		//private readonly object m_rateLock = new();
-		private const int MaxPerWindow = 300;
-		private static readonly TimeSpan Window = TimeSpan.FromSeconds(5);
+		public int MaxConnectionsPerWindowTime { get; set; } = 300;
+		public int ConnectionWindowTimeInSecs { get; set; } = 5;
+		public int MaxConnectionCountAllowed { get; set; } = -1;
+		private TimeSpan Window;
 		readonly SemaphoreSlim m_semaphoreRateLock = new SemaphoreSlim(1, 1);
 		private async Task<bool> TryEnterRateLimitAsync()
 		{
@@ -312,20 +317,27 @@ namespace NetCoreServer
 				l_isLocked = await m_semaphoreRateLock.WaitAsync(5000);
 				if (l_isLocked)
 				{
+					if (MaxConnectionCountAllowed > -1 && m_currCountTotal >= MaxConnectionCountAllowed)
+					{
+						Console.WriteLine($"BaseServer::TryEnterRateLimitAsync: Session Rate limit exceeded. CurrCountTotal:{m_currCountTotal}, MAX_PER_SESSION:{MaxConnectionCountAllowed}");
+						return false;
+					}
+
 					long now = DateTime.UtcNow.Ticks;
 					if (now - m_windowTicks > Window.Ticks)
 					{
 						m_windowTicks = now;
-						m_currCount = 0;
+						Interlocked.Exchange(ref m_currCount, 0);
 					}
 
-					if (m_currCount >= MaxPerWindow)
+					if (m_currCount >= MaxConnectionsPerWindowTime)
 					{
-						Console.WriteLine($"BaseServer::TryEnterRateLimitAsync: Rate limit exceeded. Now:{now}, windowTicks:{m_windowTicks}");
+						Console.WriteLine($"BaseServer::TryEnterRateLimitAsync: Window Rate limit exceeded. Now:{now}, windowTicks:{m_windowTicks}");
 						return false;
 					}
 
-					m_currCount++;
+					Interlocked.Increment(ref m_currCount);
+					Interlocked.Increment(ref m_currCountTotal);
 					return true;
 				}
 			}
